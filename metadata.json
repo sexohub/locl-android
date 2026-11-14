@@ -1,0 +1,6 @@
+{
+  "name": "locl",
+  "description": "locl: herramientas privadas 100% offline, sin historial ni procesos en segundo plano para comprimir vídeos y fotos, convertir formatos, limpiar metadatos, cifrar archivos y más.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

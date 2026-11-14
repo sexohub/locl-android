@@ -59,6 +59,7 @@ import java.util.Locale
 @Composable
 fun AudioConverterSection(
     purgeSignal: Int,
+    clearSignal: Int,
     backgroundSignal: Int,
     snackbarHostState: SnackbarHostState,
     onSystemPickerOpened: () -> Unit,
@@ -85,8 +86,8 @@ fun AudioConverterSection(
         }
     }
 
-    LaunchedEffect(purgeSignal) {
-        if (purgeSignal > 0) {
+    LaunchedEffect(purgeSignal, clearSignal) {
+        if (purgeSignal > 0 || clearSignal > 0) {
             activeJob?.cancel()
             activeJob = null
             isConverting = false

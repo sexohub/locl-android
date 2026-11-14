@@ -18,6 +18,8 @@ import android.text.TextPaint
 import android.util.Base64
 import com.example.core.EphemeralCacheManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -60,6 +62,7 @@ object FormatConverter {
 
         try {
             uris.forEachIndexed { index, uri ->
+                currentCoroutineContext().ensureActive()
                 totalInputBytes += EphemeralCacheManager.queryFileInfo(context, uri).sizeBytes
                 val bitmap = decodeScaledBitmap(context, uri, maxEdge = 2200)
                     ?: error("No se pudo leer la imagen #${index + 1}.")
@@ -157,21 +160,27 @@ object FormatConverter {
                 }
 
                 val zipFile = EphemeralCacheManager.createTempFile(context, "pdf_imgs", "zip")
-                ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
-                    for (i in 0 until count) {
-                        val page = pdf.openPage(i)
-                        val w = (page.width * renderScale).roundToInt().coerceAtLeast(100)
-                        val h = (page.height * renderScale).roundToInt().coerceAtLeast(100)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        Canvas(bmp).drawColor(Color.WHITE)
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        page.close()
+                try {
+                    ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                        for (i in 0 until count) {
+                            currentCoroutineContext().ensureActive()
+                            val page = pdf.openPage(i)
+                            val w = (page.width * renderScale).roundToInt().coerceAtLeast(100)
+                            val h = (page.height * renderScale).roundToInt().coerceAtLeast(100)
+                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                            Canvas(bmp).drawColor(Color.WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            page.close()
 
-                        zos.putNextEntry(ZipEntry("${baseName}_pag_${i + 1}.${format.extension}"))
-                        bmp.compress(compressFmt, 92, zos)
-                        zos.closeEntry()
-                        bmp.recycle()
+                            zos.putNextEntry(ZipEntry("${baseName}_pag_${i + 1}.${format.extension}"))
+                            bmp.compress(compressFmt, 92, zos)
+                            zos.closeEntry()
+                            bmp.recycle()
+                        }
                     }
+                } catch (t: Throwable) {
+                    zipFile.delete()
+                    throw t
                 }
 
                 ConversionOutput(

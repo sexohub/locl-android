@@ -119,66 +119,71 @@ object AudioConverter {
             val baseName = info.displayName.substringBeforeLast('.').ifBlank { "audio" }
             val finalName = "${baseName}_locl.${targetFormat.extension}"
 
-            when (targetFormat) {
-                AudioOutputFormat.MP3 -> {
-                    encodePcmFileToMp3(
-                        pcmFile = pcmFile,
-                        mp3File = outFile,
-                        sampleRate = pcmSpec.sampleRate,
-                        channels = pcmSpec.channels,
-                        bitrateKbps = bitrate.kbps
-                    ) { encPct ->
-                        onProgress(50 + (encPct * 0.5f).roundToInt())
-                    }
-                }
-                AudioOutputFormat.WAV -> {
-                    writeWavFromPcm(
-                        pcmFile = pcmFile,
-                        wavFile = outFile,
-                        sampleRate = pcmSpec.sampleRate,
-                        channels = pcmSpec.channels
-                    )
-                    onProgress(100)
-                }
-                AudioOutputFormat.M4A -> {
-                    encodePcmWithMediaCodec(
-                        pcmFile = pcmFile,
-                        outFile = outFile,
-                        sampleRate = pcmSpec.sampleRate,
-                        channels = pcmSpec.channels,
-                        bitrateBps = bitrate.kbps * 1000,
-                        mimeType = MediaFormat.MIMETYPE_AUDIO_AAC,
-                        muxerFormat = MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
-                    ) { encPct ->
-                        onProgress(50 + (encPct * 0.5f).roundToInt())
-                    }
-                }
-                AudioOutputFormat.OGG_OPUS -> {
-                    val opusRate = normalizeOpusSampleRate(pcmSpec.sampleRate)
-                    val sourcePcm = if (opusRate != pcmSpec.sampleRate) {
-                        val resampled = EphemeralCacheManager.createTempFile(context, "aud_rs", "pcm")
-                        resamplePcm16(pcmFile, resampled, pcmSpec.sampleRate, opusRate, pcmSpec.channels)
-                        resampled
-                    } else {
-                        pcmFile
-                    }
-                    try {
-                        @Suppress("NewApi")
-                        encodePcmWithMediaCodec(
-                            pcmFile = sourcePcm,
-                            outFile = outFile,
-                            sampleRate = opusRate,
-                            channels = pcmSpec.channels.coerceIn(1, 2),
-                            bitrateBps = bitrate.kbps * 1000,
-                            mimeType = MediaFormat.MIMETYPE_AUDIO_OPUS,
-                            muxerFormat = MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG
+            try {
+                when (targetFormat) {
+                    AudioOutputFormat.MP3 -> {
+                        encodePcmFileToMp3(
+                            pcmFile = pcmFile,
+                            mp3File = outFile,
+                            sampleRate = pcmSpec.sampleRate,
+                            channels = pcmSpec.channels,
+                            bitrateKbps = bitrate.kbps
                         ) { encPct ->
                             onProgress(50 + (encPct * 0.5f).roundToInt())
                         }
-                    } finally {
-                        if (sourcePcm !== pcmFile) sourcePcm.delete()
+                    }
+                    AudioOutputFormat.WAV -> {
+                        writeWavFromPcm(
+                            pcmFile = pcmFile,
+                            wavFile = outFile,
+                            sampleRate = pcmSpec.sampleRate,
+                            channels = pcmSpec.channels
+                        )
+                        onProgress(100)
+                    }
+                    AudioOutputFormat.M4A -> {
+                        encodePcmWithMediaCodec(
+                            pcmFile = pcmFile,
+                            outFile = outFile,
+                            sampleRate = pcmSpec.sampleRate,
+                            channels = pcmSpec.channels,
+                            bitrateBps = bitrate.kbps * 1000,
+                            mimeType = MediaFormat.MIMETYPE_AUDIO_AAC,
+                            muxerFormat = MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+                        ) { encPct ->
+                            onProgress(50 + (encPct * 0.5f).roundToInt())
+                        }
+                    }
+                    AudioOutputFormat.OGG_OPUS -> {
+                        val opusRate = normalizeOpusSampleRate(pcmSpec.sampleRate)
+                        val sourcePcm = if (opusRate != pcmSpec.sampleRate) {
+                            val resampled = EphemeralCacheManager.createTempFile(context, "aud_rs", "pcm")
+                            resamplePcm16(pcmFile, resampled, pcmSpec.sampleRate, opusRate, pcmSpec.channels)
+                            resampled
+                        } else {
+                            pcmFile
+                        }
+                        try {
+                            @Suppress("NewApi")
+                            encodePcmWithMediaCodec(
+                                pcmFile = sourcePcm,
+                                outFile = outFile,
+                                sampleRate = opusRate,
+                                channels = pcmSpec.channels.coerceIn(1, 2),
+                                bitrateBps = bitrate.kbps * 1000,
+                                mimeType = MediaFormat.MIMETYPE_AUDIO_OPUS,
+                                muxerFormat = MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG
+                            ) { encPct ->
+                                onProgress(50 + (encPct * 0.5f).roundToInt())
+                            }
+                        } finally {
+                            if (sourcePcm !== pcmFile) sourcePcm.delete()
+                        }
                     }
                 }
+            } catch (t: Throwable) {
+                outFile.delete()
+                throw t
             }
 
             onProgress(100)
@@ -429,7 +434,7 @@ object AudioConverter {
                 BufferedOutputStream(FileOutputStream(mp3File)).use { bos ->
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        val read = bis.read(pcmChunk)
+                        val read = readFullOrEof(bis, pcmChunk)
                         if (read <= 0) break
 
                         val frames = read / bytesPerFrame
@@ -573,9 +578,14 @@ object AudioConverter {
                 }
             }
 
-            encoder = MediaCodec.createEncoderByType(mimeType)
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            encoder.start()
+            encoder = try {
+                MediaCodec.createEncoderByType(mimeType).apply {
+                    configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    start()
+                }
+            } catch (e: Exception) {
+                error("Este dispositivo no soporta la codificación local a $mimeType. Prueba con MP3 o WAV.")
+            }
 
             muxer = MediaMuxer(outFile.absolutePath, muxerFormat)
             var trackIndex = -1
@@ -677,7 +687,7 @@ object AudioConverter {
                 var srcOffsetFrames = 0
                 while (srcOffsetFrames < totalSrcFrames) {
                     currentCoroutineContext().ensureActive()
-                    val readBytes = bis.read(srcChunkBytes)
+                    val readBytes = readFullOrEof(bis, srcChunkBytes)
                     if (readBytes <= 0) break
                     val framesRead = readBytes / bytesPerFrame
                     if (framesRead <= 0) break
@@ -717,6 +727,16 @@ object AudioConverter {
             if (mime.startsWith("audio/")) return i
         }
         return null
+    }
+
+    private fun readFullOrEof(input: BufferedInputStream, buffer: ByteArray): Int {
+        var offset = 0
+        while (offset < buffer.size) {
+            val read = input.read(buffer, offset, buffer.size - offset)
+            if (read < 0) break
+            offset += read
+        }
+        return offset
     }
 
     private fun MediaFormat.getIntegerOrDefault(key: String, default: Int): Int {

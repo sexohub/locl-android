@@ -102,15 +102,21 @@ fun EphemeralNotesScreen(
     ) { destUri ->
         onSystemPickerClosed()
         val f = pendingPdfFile
-        if (destUri != null && f != null) {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    EphemeralCacheManager.copyTempFileToUri(context, f, destUri)
+        if (f != null) {
+            if (destUri != null) {
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        EphemeralCacheManager.copyTempFileToUri(context, f, destUri)
+                    }
+                    f.delete()
+                    pendingPdfFile = null
+                    onCacheChanged()
+                    snackbarHostState.showSnackbar(if (ok) "PDF privado guardado" else "No se pudo guardar el PDF")
                 }
+            } else {
                 f.delete()
                 pendingPdfFile = null
                 onCacheChanged()
-                snackbarHostState.showSnackbar(if (ok) "PDF privado guardado" else "No se pudo guardar el PDF")
             }
         }
     }

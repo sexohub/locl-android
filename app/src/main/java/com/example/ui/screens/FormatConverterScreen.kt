@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,6 +91,7 @@ fun FormatConverterScreen(
     var activeTab by remember { mutableStateOf(ConverterTab.AUDIO) }
     var isProcessing by remember { mutableStateOf(false) }
     var fileResult by remember { mutableStateOf<ConversionOutput?>(null) }
+    var localClearSignal by remember { mutableIntStateOf(0) }
 
     // Img -> PDF
     var pdfImagesUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -210,6 +212,7 @@ fun FormatConverterScreen(
                     singleImgName = null
                     rawTextInput = ""
                     textOutput = ""
+                    localClearSignal++
                     onCacheChanged()
                 }
             )
@@ -237,6 +240,7 @@ fun FormatConverterScreen(
                 ConverterTab.AUDIO -> {
                     AudioConverterSection(
                         purgeSignal = purgeSignal,
+                        clearSignal = localClearSignal,
                         backgroundSignal = backgroundSignal,
                         snackbarHostState = snackbarHostState,
                         onSystemPickerOpened = onSystemPickerOpened,

@@ -2,9 +2,6 @@ name: Build locl APK
 
 on:
   push:
-    branches:
-      - main
-      - master
   pull_request:
   workflow_dispatch:
 
@@ -26,8 +23,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Configurar Android SDK y licencias
-        uses: android-actions/setup-android@v3
+      - name: Aceptar licencias de Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+          fi
 
       - name: Configurar Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Compilar APK y Pruebas
+    name: Compilar APK, Lint y Pruebas
     runs-on: ubuntu-latest
 
     steps:
@@ -54,15 +54,53 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Ejecutar pruebas unitarias
-        run: gradle :app:testDebugUnitTest --no-daemon
+      - name: Ejecutar pruebas unitarias y Android Lint
+        run: gradle :app:testDebugUnitTest :app:lintDebug --no-daemon
 
       - name: Compilar APK Debug
         run: gradle :app:assembleDebug --no-daemon
 
-      - name: Subir APK como Artifact descargable
+      - name: Subir APK Debug como Artifact descargable
         uses: actions/upload-artifact@v4
         with:
           name: locl-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Verificar secretos para firma Release (opcional)
+        id: check-release
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compilar APK y AAB Release firmados
+        if: steps.check-release.outputs.ready == 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:assembleRelease :app:bundleRelease --no-daemon
+
+      - name: Subir APK Release firmado
+        if: steps.check-release.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: locl-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Subir AAB Release firmado (Play Store)
+        if: steps.check-release.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: locl-release-aab
+          path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error

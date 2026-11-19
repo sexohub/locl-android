@@ -32,6 +32,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,13 +54,16 @@ import com.example.ui.components.FilePickDropCard
 import com.example.ui.components.ResponsiveToolBody
 import com.example.ui.components.VaultSectionCard
 import com.example.ui.components.VaultToolTopBar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun MetadataScrubberScreen(
     purgeSignal: Int,
+    backgroundSignal: Int,
     onSystemPickerOpened: () -> Unit,
     onSystemPickerClosed: () -> Unit,
     onCacheChanged: () -> Unit,
@@ -73,12 +77,31 @@ fun MetadataScrubberScreen(
     var inspection by remember { mutableStateOf<ExifInspectionResult?>(null) }
     var scrubbedResult by remember { mutableStateOf<CompressedImageResult?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeJob?.cancel()
+            activeJob = null
+        }
+    }
 
     LaunchedEffect(purgeSignal) {
         if (purgeSignal > 0) {
+            activeJob?.cancel()
+            activeJob = null
+            isProcessing = false
             selectedUri = null
             inspection = null
             scrubbedResult = null
+        }
+    }
+
+    LaunchedEffect(backgroundSignal) {
+        if (backgroundSignal > 0 && isProcessing) {
+            activeJob?.cancel()
+            activeJob = null
+            isProcessing = false
         }
     }
 
@@ -124,8 +147,14 @@ fun MetadataScrubberScreen(
             VaultToolTopBar(
                 title = "Limpiar Metadatos",
                 subtitle = "Auditoría EXIF, GPS y dispositivo",
-                onBack = onBack,
+                onBack = {
+                    activeJob?.cancel()
+                    onBack()
+                },
                 onClearTool = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isProcessing = false
                     scrubbedResult?.outputFile?.delete()
                     selectedUri = null
                     inspection = null
@@ -241,7 +270,7 @@ fun MetadataScrubberScreen(
                         onClick = {
                             val uri = selectedUri ?: return@Button
                             isProcessing = true
-                            scope.launch {
+                            activeJob = scope.launch {
                                 try {
                                     scrubbedResult = ImageProcessor.scrubAllMetadata(
                                         context = context,
@@ -250,10 +279,13 @@ fun MetadataScrubberScreen(
                                         quality = 95
                                     )
                                     onCacheChanged()
+                                } catch (_: CancellationException) {
+                                    // Cancelación controlada
                                 } catch (e: Exception) {
                                     snackbarHostState.showSnackbar(e.localizedMessage ?: "Error al limpiar")
                                 } finally {
                                     isProcessing = false
+                                    activeJob = null
                                 }
                             }
                         },

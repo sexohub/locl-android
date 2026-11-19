@@ -1,21 +1,13 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard / R8 rules for locl
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Jump3r (pure-JVM LAME MP3 encoder): keep core encoder classes and ignore
+# optional desktop javax.sound.sampled references not present on Android.
+-keep class de.sciss.jump3r.mp3.** { *; }
+-keep class de.sciss.jump3r.mpg.** { *; }
+-dontwarn javax.sound.sampled.**
+-dontwarn de.sciss.jump3r.lowlevel.LameEncoder
+-dontwarn de.sciss.jump3r.Main
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep basic stack trace attributes for diagnostics without leaking paths
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

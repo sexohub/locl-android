@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.example.core.EphemeralCacheManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -97,7 +99,7 @@ object CryptoAndArchiveEngine {
     ): CryptoFileResult = withContext(Dispatchers.IO) {
         if (passwordChars.isEmpty()) error("Introduce una contraseña para cifrar.")
         val info = EphemeralCacheManager.queryFileInfo(context, uri)
-        val inputBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        val rawStream = context.contentResolver.openInputStream(uri)
             ?: error("No se pudo leer el archivo seleccionado.")
 
         val random = SecureRandom()
@@ -109,18 +111,37 @@ object CryptoAndArchiveEngine {
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        val encrypted = cipher.doFinal(inputBytes)
 
         val outFile = EphemeralCacheManager.createTempFile(context, "enc", "locl")
         val nameBytes = info.displayName.toByteArray(Charsets.UTF_8)
 
-        DataOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { dos ->
-            dos.write(MAGIC_HEADER)
-            dos.write(salt)
-            dos.write(iv)
-            dos.writeInt(nameBytes.size)
-            dos.write(nameBytes)
-            dos.write(encrypted)
+        try {
+            rawStream.use { input ->
+                DataOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { dos ->
+                    dos.write(MAGIC_HEADER)
+                    dos.write(salt)
+                    dos.write(iv)
+                    dos.writeInt(nameBytes.size)
+                    dos.write(nameBytes)
+
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) {
+                            cipher.update(buffer, 0, read)?.let { dos.write(it) }
+                        }
+                    }
+                    val finalBlock = cipher.doFinal()
+                    if (finalBlock.isNotEmpty()) {
+                        dos.write(finalBlock)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
         }
 
         CryptoFileResult(
@@ -157,7 +178,6 @@ object CryptoAndArchiveEngine {
             }
             val nameBytes = ByteArray(nameLen).also { dis.readFully(it) }
             val originalName = String(nameBytes, Charsets.UTF_8)
-            val cipherBytes = dis.readBytes()
 
             val key = deriveAesKey(passwordChars, salt)
             passwordChars.fill('\u0000')
@@ -165,15 +185,33 @@ object CryptoAndArchiveEngine {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
 
-            val plainBytes = try {
-                cipher.doFinal(cipherBytes)
-            } catch (_: AEADBadTagException) {
-                error("Contraseña incorrecta o archivo modificado.")
-            }
-
             val ext = originalName.substringAfterLast('.', "bin")
             val outFile = EphemeralCacheManager.createTempFile(context, "dec", ext)
-            FileOutputStream(outFile).use { it.write(plainBytes) }
+
+            try {
+                BufferedOutputStream(FileOutputStream(outFile)).use { bos ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = dis.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) {
+                            cipher.update(buffer, 0, read)?.let { bos.write(it) }
+                        }
+                    }
+                    val finalPlain = try {
+                        cipher.doFinal()
+                    } catch (_: AEADBadTagException) {
+                        error("Contraseña incorrecta o archivo modificado.")
+                    }
+                    if (finalPlain.isNotEmpty()) {
+                        bos.write(finalPlain)
+                    }
+                }
+            } catch (t: Throwable) {
+                outFile.delete()
+                throw t
+            }
 
             CryptoFileResult(
                 outputFile = outFile,
@@ -195,29 +233,41 @@ object CryptoAndArchiveEngine {
         var totalInput = 0L
         val usedNames = hashSetOf<String>()
 
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
-            zos.setLevel(preset.level)
-            uris.forEachIndexed { idx, uri ->
-                val info = EphemeralCacheManager.queryFileInfo(context, uri)
-                totalInput += info.sizeBytes
-                var entryName = info.displayName.replace('/', '_').ifBlank { "archivo_${idx + 1}" }
-                if (!usedNames.add(entryName)) {
-                    val base = entryName.substringBeforeLast('.')
-                    val ext = entryName.substringAfterLast('.', "")
-                    entryName = if (ext.isNotEmpty() && base != entryName) {
-                        "${base}_${idx + 1}.$ext"
-                    } else {
-                        "${entryName}_${idx + 1}"
+        try {
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
+                zos.setLevel(preset.level)
+                uris.forEachIndexed { idx, uri ->
+                    currentCoroutineContext().ensureActive()
+                    val info = EphemeralCacheManager.queryFileInfo(context, uri)
+                    totalInput += info.sizeBytes
+                    var entryName = info.displayName.replace('/', '_').ifBlank { "archivo_${idx + 1}" }
+                    if (!usedNames.add(entryName)) {
+                        val base = entryName.substringBeforeLast('.')
+                        val ext = entryName.substringAfterLast('.', "")
+                        entryName = if (ext.isNotEmpty() && base != entryName) {
+                            "${base}_${idx + 1}.$ext"
+                        } else {
+                            "${entryName}_${idx + 1}"
+                        }
+                        usedNames.add(entryName)
                     }
-                    usedNames.add(entryName)
-                }
 
-                zos.putNextEntry(ZipEntry(entryName))
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.copyTo(zos, bufferSize = 16 * 1024)
+                    zos.putNextEntry(ZipEntry(entryName))
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buf)
+                            if (read < 0) break
+                            if (read > 0) zos.write(buf, 0, read)
+                        }
+                    }
+                    zos.closeEntry()
                 }
-                zos.closeEntry()
             }
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
         }
 
         CryptoFileResult(
@@ -235,6 +285,7 @@ object CryptoAndArchiveEngine {
             ZipInputStream(BufferedInputStream(stream)).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
+                    currentCoroutineContext().ensureActive()
                     list += ZipEntryInfo(
                         name = entry.name,
                         sizeBytes = entry.size.coerceAtLeast(0L),
@@ -262,24 +313,35 @@ object CryptoAndArchiveEngine {
         val outFile = EphemeralCacheManager.createTempFile(context, "unzip", ext)
         var found = false
 
-        context.contentResolver.openInputStream(zipUri)?.use { stream ->
-            ZipInputStream(BufferedInputStream(stream)).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (entry.name == targetEntryName && !entry.isDirectory) {
-                        FileOutputStream(outFile).use { fos ->
-                            zis.copyTo(fos, bufferSize = 16 * 1024)
+        try {
+            context.contentResolver.openInputStream(zipUri)?.use { stream ->
+                ZipInputStream(BufferedInputStream(stream)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        currentCoroutineContext().ensureActive()
+                        if (entry.name == targetEntryName && !entry.isDirectory) {
+                            FileOutputStream(outFile).use { fos ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    currentCoroutineContext().ensureActive()
+                                    val read = zis.read(buf)
+                                    if (read < 0) break
+                                    if (read > 0) fos.write(buf, 0, read)
+                                }
+                            }
+                            found = true
+                            break
                         }
-                        found = true
-                        break
+                        zis.closeEntry()
+                        entry = zis.nextEntry
                     }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
                 }
             }
+            if (!found) error("No se encontró la entrada dentro del ZIP.")
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
         }
-
-        if (!found) error("No se encontró la entrada dentro del ZIP.")
 
         CryptoFileResult(
             outputFile = outFile,
@@ -355,6 +417,7 @@ object CryptoAndArchiveEngine {
         context.contentResolver.openInputStream(uri)?.use { input ->
             var read: Int
             while (input.read(buffer).also { read = it } != -1) {
+                currentCoroutineContext().ensureActive()
                 digest.update(buffer, 0, read)
             }
         } ?: error("No se pudo leer el archivo.")

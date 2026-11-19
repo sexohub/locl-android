@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class VaultAppState(
     val isDarkTheme: Boolean = true,
     val autoWipeOnBackground: Boolean = false,
+    val blockScreenshots: Boolean = false,
     val ephemeralCacheBytes: Long = 0L,
     val sessionPurgeSignal: Int = 0,
     val backgroundInterruptSignal: Int = 0
@@ -30,6 +31,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleAutoWipeOnBackground() {
         _appState.update { it.copy(autoWipeOnBackground = !it.autoWipeOnBackground) }
+    }
+
+    fun toggleBlockScreenshots() {
+        _appState.update { it.copy(blockScreenshots = !it.blockScreenshots) }
     }
 
     fun refreshCacheStats() {

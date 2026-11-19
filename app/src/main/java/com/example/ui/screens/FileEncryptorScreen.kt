@@ -31,6 +31,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,13 +53,16 @@ import com.example.ui.components.FilePickDropCard
 import com.example.ui.components.ResponsiveToolBody
 import com.example.ui.components.VaultSectionCard
 import com.example.ui.components.VaultToolTopBar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun FileEncryptorScreen(
     purgeSignal: Int,
+    backgroundSignal: Int,
     onSystemPickerOpened: () -> Unit,
     onSystemPickerClosed: () -> Unit,
     onCacheChanged: () -> Unit,
@@ -74,14 +78,34 @@ fun FileEncryptorScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
     var result by remember { mutableStateOf<CryptoFileResult?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeJob?.cancel()
+            activeJob = null
+        }
+    }
 
     LaunchedEffect(purgeSignal) {
         if (purgeSignal > 0) {
+            activeJob?.cancel()
+            activeJob = null
+            isProcessing = false
             pickedInfo = null
             password = ""
             confirmPassword = ""
             result = null
+        }
+    }
+
+    LaunchedEffect(backgroundSignal) {
+        if (backgroundSignal > 0 && isProcessing) {
+            activeJob?.cancel()
+            activeJob = null
+            isProcessing = false
+            snackbarHostState.showSnackbar("Operación criptográfica detenida al salir (0 segundo plano)")
         }
     }
 
@@ -121,8 +145,14 @@ fun FileEncryptorScreen(
             VaultToolTopBar(
                 title = "Cifrar Archivos",
                 subtitle = "AES-256-GCM · PBKDF2",
-                onBack = onBack,
+                onBack = {
+                    activeJob?.cancel()
+                    onBack()
+                },
                 onClearTool = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isProcessing = false
                     result?.outputFile?.delete()
                     pickedInfo = null
                     password = ""
@@ -227,7 +257,7 @@ fun FileEncryptorScreen(
                         isProcessing = true
                         result = null
                         val pwdChars = password.toCharArray()
-                        scope.launch {
+                        activeJob = scope.launch {
                             try {
                                 result = if (isEncryptMode) {
                                     CryptoAndArchiveEngine.encryptFile(context, info.uri, pwdChars)
@@ -237,10 +267,13 @@ fun FileEncryptorScreen(
                                 password = ""
                                 confirmPassword = ""
                                 onCacheChanged()
+                            } catch (_: CancellationException) {
+                                // Cancelación controlada al salir o limpiar
                             } catch (e: Exception) {
                                 snackbarHostState.showSnackbar(e.localizedMessage ?: "Error criptográfico")
                             } finally {
                                 isProcessing = false
+                                activeJob = null
                             }
                         }
                     },

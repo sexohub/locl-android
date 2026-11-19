@@ -2,6 +2,7 @@ package com.example
 
 import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -60,6 +61,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            LaunchedEffect(appState.blockScreenshots) {
+                if (appState.blockScreenshots) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
@@ -89,6 +98,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onToggleTheme = { viewModel.toggleTheme() },
                             onToggleAutoWipe = { viewModel.toggleAutoWipeOnBackground() },
+                            onToggleBlockScreenshots = { viewModel.toggleBlockScreenshots() },
                             onPurgeAll = { viewModel.purgeAllEphemeralData() }
                         )
                     }
@@ -129,6 +139,7 @@ class MainActivity : ComponentActivity() {
                     composable(VaultTool.METADATA_SCRUBBER.route) {
                         MetadataScrubberScreen(
                             purgeSignal = appState.sessionPurgeSignal,
+                            backgroundSignal = appState.backgroundInterruptSignal,
                             onSystemPickerOpened = { viewModel.markSystemPickerOpened() },
                             onSystemPickerClosed = { viewModel.markSystemPickerClosed() },
                             onCacheChanged = { viewModel.refreshCacheStats() },
@@ -139,6 +150,7 @@ class MainActivity : ComponentActivity() {
                     composable(VaultTool.FILE_ENCRYPTOR.route) {
                         FileEncryptorScreen(
                             purgeSignal = appState.sessionPurgeSignal,
+                            backgroundSignal = appState.backgroundInterruptSignal,
                             onSystemPickerOpened = { viewModel.markSystemPickerOpened() },
                             onSystemPickerClosed = { viewModel.markSystemPickerClosed() },
                             onCacheChanged = { viewModel.refreshCacheStats() },
@@ -149,6 +161,7 @@ class MainActivity : ComponentActivity() {
                     composable(VaultTool.ZIP_ARCHIVE.route) {
                         ZipArchiveScreen(
                             purgeSignal = appState.sessionPurgeSignal,
+                            backgroundSignal = appState.backgroundInterruptSignal,
                             onSystemPickerOpened = { viewModel.markSystemPickerOpened() },
                             onSystemPickerClosed = { viewModel.markSystemPickerClosed() },
                             onCacheChanged = { viewModel.refreshCacheStats() },

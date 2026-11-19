@@ -76,6 +76,7 @@ fun HomeScreen(
     onToolSelected: (VaultTool) -> Unit,
     onToggleTheme: () -> Unit,
     onToggleAutoWipe: () -> Unit,
+    onToggleBlockScreenshots: () -> Unit,
     onPurgeAll: () -> Long
 ) {
     var selectedCategory by remember { mutableStateOf(ToolCategory.ALL) }
@@ -91,8 +92,10 @@ fun HomeScreen(
     if (showAuditDialog) {
         PrivacyAuditDialog(
             autoWipeOnBackground = appState.autoWipeOnBackground,
+            blockScreenshots = appState.blockScreenshots,
             ephemeralBytes = appState.ephemeralCacheBytes,
             onToggleAutoWipe = onToggleAutoWipe,
+            onToggleBlockScreenshots = onToggleBlockScreenshots,
             onPurgeNow = {
                 val freed = onPurgeAll()
                 scope.launch {

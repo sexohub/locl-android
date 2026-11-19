@@ -9,6 +9,7 @@ import com.example.engine.CryptoAndArchiveEngine
 import com.example.engine.FormatConverter
 import com.example.engine.HashAlgorithm
 import com.example.engine.TextConversionMode
+import com.example.engine.ZipCompressionPreset
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,8 +69,37 @@ class ExampleRobolectricTest {
         assertEquals("secret_doc.txt", decrypted.displayName)
         assertEquals("Contenido confidencial 100% offline", decrypted.outputFile.readText())
 
+        // Multi-chunk (>64 KB) streaming roundtrip & wrong-password check
+        val largeData = ByteArray(160 * 1024) { (it % 251).toByte() }
+        val largeSource = File(context.cacheDir, "large_blob.bin").apply { writeBytes(largeData) }
+        val encLarge = CryptoAndArchiveEngine.encryptFile(
+            context = context,
+            uri = Uri.fromFile(largeSource),
+            passwordChars = "ClaveLarga99!".toCharArray()
+        )
+        val decLarge = CryptoAndArchiveEngine.decryptFile(
+            context = context,
+            uri = Uri.fromFile(encLarge.outputFile),
+            passwordChars = "ClaveLarga99!".toCharArray()
+        )
+        assertEquals("large_blob.bin", decLarge.displayName)
+        assertTrue(largeData.contentEquals(decLarge.outputFile.readBytes()))
+
+        var failedWrongPwd = false
+        try {
+            CryptoAndArchiveEngine.decryptFile(
+                context = context,
+                uri = Uri.fromFile(encLarge.outputFile),
+                passwordChars = "ClaveIncorrecta".toCharArray()
+            )
+        } catch (_: IllegalStateException) {
+            failedWrongPwd = true
+        }
+        assertTrue(failedWrongPwd)
+
         EphemeralCacheManager.wipeAll(context)
         source.delete()
+        largeSource.delete()
     }
 
     @Test
@@ -145,5 +175,48 @@ class ExampleRobolectricTest {
             bitrateKbps = 128
         )
         assertTrue(monoMp3.size > 800)
+    }
+
+    @Test
+    fun `zip create inspect extract roundtrip and path traversal guard`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val f1 = File(context.cacheDir, "uno.txt").apply { writeText("Archivo uno") }
+        val f2 = File(context.cacheDir, "dos.txt").apply { writeText("Archivo dos") }
+
+        val zipped = CryptoAndArchiveEngine.createZip(
+            context = context,
+            uris = listOf(Uri.fromFile(f1), Uri.fromFile(f2)),
+            preset = ZipCompressionPreset.NORMAL
+        )
+        assertTrue(zipped.outputFile.exists())
+
+        val entries = CryptoAndArchiveEngine.inspectZip(context, Uri.fromFile(zipped.outputFile))
+        assertEquals(2, entries.size)
+        assertTrue(entries.any { it.name == "uno.txt" })
+        assertTrue(entries.any { it.name == "dos.txt" })
+
+        val extracted = CryptoAndArchiveEngine.extractZipEntry(
+            context = context,
+            zipUri = Uri.fromFile(zipped.outputFile),
+            targetEntryName = "dos.txt"
+        )
+        assertEquals("dos.txt", extracted.displayName)
+        assertEquals("Archivo dos", extracted.outputFile.readText())
+
+        var blockedTraversal = false
+        try {
+            CryptoAndArchiveEngine.extractZipEntry(
+                context = context,
+                zipUri = Uri.fromFile(zipped.outputFile),
+                targetEntryName = "../evil.txt"
+            )
+        } catch (_: IllegalStateException) {
+            blockedTraversal = true
+        }
+        assertTrue(blockedTraversal)
+
+        EphemeralCacheManager.wipeAll(context)
+        f1.delete()
+        f2.delete()
     }
 }

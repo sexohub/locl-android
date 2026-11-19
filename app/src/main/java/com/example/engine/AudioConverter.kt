@@ -650,6 +650,9 @@ object AudioConverter {
                     }
                 }
             }
+            if (!muxerStarted || outFile.length() == 0L) {
+                error("No se pudieron generar tramas de audio para $mimeType en este dispositivo.")
+            }
             onProgress(100)
         } finally {
             runCatching { encoder?.stop() }

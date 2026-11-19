@@ -16,6 +16,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.Base64
+import androidx.core.graphics.createBitmap
 import com.example.core.EphemeralCacheManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -140,7 +141,7 @@ object FormatConverter {
                     val page = pdf.openPage(0)
                     val w = (page.width * renderScale).roundToInt().coerceAtLeast(100)
                     val h = (page.height * renderScale).roundToInt().coerceAtLeast(100)
-                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val bmp = createBitmap(w, h)
                     Canvas(bmp).drawColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     page.close()
@@ -167,7 +168,7 @@ object FormatConverter {
                             val page = pdf.openPage(i)
                             val w = (page.width * renderScale).roundToInt().coerceAtLeast(100)
                             val h = (page.height * renderScale).roundToInt().coerceAtLeast(100)
-                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                            val bmp = createBitmap(w, h)
                             Canvas(bmp).drawColor(Color.WHITE)
                             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             page.close()

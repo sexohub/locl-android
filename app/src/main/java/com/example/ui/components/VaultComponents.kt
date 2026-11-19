@@ -435,8 +435,10 @@ fun MetricBox(
 @Composable
 fun PrivacyAuditDialog(
     autoWipeOnBackground: Boolean,
+    blockScreenshots: Boolean,
     ephemeralBytes: Long,
     onToggleAutoWipe: () -> Unit,
+    onToggleBlockScreenshots: () -> Unit,
     onPurgeNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -489,6 +491,35 @@ fun PrivacyAuditDialog(
                         Switch(
                             checked = autoWipeOnBackground,
                             onCheckedChange = { onToggleAutoWipe() }
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Bloquear capturas de pantalla",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Activa FLAG_SECURE y oculta la vista previa en apps recientes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = blockScreenshots,
+                            onCheckedChange = { onToggleBlockScreenshots() }
                         )
                     }
                 }

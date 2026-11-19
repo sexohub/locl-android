@@ -57,6 +57,7 @@ data class VideoCompressResult(
     val durationMs: Long
 )
 
+@OptIn(UnstableApi::class)
 class VideoCompressor(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -91,7 +92,6 @@ class VideoCompressor(private val context: Context) {
         )
     }
 
-    @OptIn(UnstableApi::class)
     fun startCompression(
         uri: Uri,
         originalName: String,

@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
+import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import com.example.core.EphemeralCacheManager
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +97,7 @@ object ImageProcessor {
             val scale = targetMax.toFloat() / max(oriented.width, oriented.height).toFloat()
             val nw = (oriented.width * scale).roundToInt().coerceAtLeast(1)
             val nh = (oriented.height * scale).roundToInt().coerceAtLeast(1)
-            val s = Bitmap.createScaledBitmap(oriented, nw, nh, true)
+            val s = oriented.scale(nw, nh)
             if (s !== oriented) oriented.recycle()
             s
         } else {

@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +57,9 @@ import com.example.ui.components.FilePickDropCard
 import com.example.ui.components.ResponsiveToolBody
 import com.example.ui.components.VaultSectionCard
 import com.example.ui.components.VaultToolTopBar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,6 +67,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ZipArchiveScreen(
     purgeSignal: Int,
+    backgroundSignal: Int,
     onSystemPickerOpened: () -> Unit,
     onSystemPickerClosed: () -> Unit,
     onCacheChanged: () -> Unit,
@@ -80,15 +84,35 @@ fun ZipArchiveScreen(
     var zipName by remember { mutableStateOf<String?>(null) }
     var zipEntries by remember { mutableStateOf<List<ZipEntryInfo>>(emptyList()) }
     var isProcessing by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
     var result by remember { mutableStateOf<CryptoFileResult?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeJob?.cancel()
+            activeJob = null
+        }
+    }
 
     LaunchedEffect(purgeSignal) {
         if (purgeSignal > 0) {
+            activeJob?.cancel()
+            activeJob = null
+            isProcessing = false
             selectedUris = emptyList()
             zipUri = null
             zipName = null
             zipEntries = emptyList()
             result = null
+        }
+    }
+
+    LaunchedEffect(backgroundSignal) {
+        if (backgroundSignal > 0 && isProcessing) {
+            activeJob?.cancel()
+            activeJob = null
+            isProcessing = false
+            snackbarHostState.showSnackbar("Proceso ZIP detenido al salir (0 segundo plano)")
         }
     }
 
@@ -148,8 +172,14 @@ fun ZipArchiveScreen(
             VaultToolTopBar(
                 title = "Empaquetar ZIP",
                 subtitle = "Compresión y extracción segura",
-                onBack = onBack,
+                onBack = {
+                    activeJob?.cancel()
+                    onBack()
+                },
                 onClearTool = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isProcessing = false
                     result?.outputFile?.delete()
                     selectedUris = emptyList()
                     zipUri = null
@@ -212,14 +242,17 @@ fun ZipArchiveScreen(
                     Button(
                         onClick = {
                             isProcessing = true
-                            scope.launch {
+                            activeJob = scope.launch {
                                 try {
                                     result = CryptoAndArchiveEngine.createZip(context, selectedUris, preset)
                                     onCacheChanged()
+                                } catch (_: CancellationException) {
+                                    // Cancelación controlada
                                 } catch (e: Exception) {
                                     snackbarHostState.showSnackbar(e.localizedMessage ?: "Error al crear ZIP")
                                 } finally {
                                     isProcessing = false
+                                    activeJob = null
                                 }
                             }
                         },
@@ -283,18 +316,21 @@ fun ZipArchiveScreen(
                                         onClick = {
                                             val uri = zipUri ?: return@OutlinedButton
                                             isProcessing = true
-                                            scope.launch {
+                                            activeJob = scope.launch {
                                                 try {
                                                     result = CryptoAndArchiveEngine.extractZipEntry(
                                                         context, uri, entry.name
                                                     )
                                                     onCacheChanged()
+                                                } catch (_: CancellationException) {
+                                                    // Cancelación controlada
                                                 } catch (e: Exception) {
                                                     snackbarHostState.showSnackbar(
                                                         e.localizedMessage ?: "No se pudo extraer"
                                                     )
                                                 } finally {
                                                     isProcessing = false
+                                                    activeJob = null
                                                 }
                                             }
                                         }
